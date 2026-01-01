@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flappy Bird – Pastel Edition</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #f7c6d9; /* baby pink */
+      font-family: Arial, Helvetica, sans-serif;
+      user-select: none;
+    }
+    #gameContainer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      position: relative;
+    }
+    canvas {
+      background: #f7c6d9; /* baby pink sky */
+      border: 2px solid #333;
+    }
+    #overlay {
+      position: absolute;
+      text-align: center;
+      color: #222;
+      font-size: 18px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="gameContainer">
+    <canvas id="game" width="360" height="640"></canvas>
+    <div id="overlay"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
+
+    // Physics
+    const GRAVITY = 0.5;
+    const JUMP = -8;
+    const PIPE_WIDTH = 60;
+    const PIPE_GAP = 150;
+    const PIPE_SPEED = 2.5;
+    const GROUND_HEIGHT = 80;
+
+    // Colors (VERY IMPORTANT: explicitly set every draw)
+    const COLOR_SKY = '#f7c6d9';     // baby pink
+    const COLOR_BIRD = '#fff1a8';    // pastel yellow
+    const COLOR_PIPES = '#8b5a2b';   // brown
+    const COLOR_GROUND = '#c9a66b';
+
+    // Audio (init after interaction)
+    let audioCtx = null;
+    function initAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+      }
+    }
+    function beep(freq, dur, type, vol) {
+      if (!audioCtx) return;
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type;
+      o.frequency.value = freq;
+      g.gain.value = vol;
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start();
+      o.stop(audioCtx.currentTime + dur);
+    }
+    const sFlap = () => beep(700, 0.05, 'square', 0.03);
+    const sScore = () => beep(900, 0.05, 'triangle', 0.035);
+    const sDead = () => beep(220, 0.12, 'sawtooth', 0.05);
+
+    let started = false;
+    let gameOver = false;
+    let score = 0;
+    let highScore = 0;
+
+    const bird = {
+      x: 80,
+      y: canvas.height / 2,
+      r: 12,
+      v: 0
+    };
+
+    let pipes = [];
+
+    function resetGame() {
+      bird.y = canvas.height / 2;
+      bird.v = 0;
+      pipes = [];
+      score = 0;
+      started = false;
+      gameOver = false;
+      overlay.innerHTML = 'Click or Press Space to Start';
+    }
+
+    function addPipe() {
+      const top = Math.random() * (canvas.height - PIPE_GAP - GROUND_HEIGHT - 120) + 40;
+      pipes.push({ x: canvas.width, top, passed: false });
+    }
+
+    function endGame() {
+      if (gameOver) return;
+      gameOver = true;
+      sDead();
+      overlay.innerHTML = `Game Over<br>Score: ${score}<br>High Score: ${highScore}<br><br>Click or Space to Restart`;
+    }
+
+    function update() {
+      if (!started || gameOver) return;
+
+      bird.v += GRAVITY;
+      bird.y += bird.v;
+
+      if (pipes.length === 0 || canvas.width - pipes[pipes.length - 1].x > 200) {
+        addPipe();
+      }
+
+      for (let i = pipes.length - 1; i >= 0; i--) {
+        const p = pipes[i];
+        p.x -= PIPE_SPEED;
+
+        if (!p.passed && p.x + PIPE_WIDTH < bird.x) {
+          p.passed = true;
+          score++;
+          highScore = Math.max(highScore, score);
+          sScore();
+        }
+
+        if (p.x + PIPE_WIDTH < 0) pipes.splice(i, 1);
+
+        const hitX = bird.x + bird.r > p.x && bird.x - bird.r < p.x + PIPE_WIDTH;
+        const hitTop = bird.y - bird.r < p.top;
+        const hitBottom = bird.y + bird.r > p.top + PIPE_GAP;
+        if (hitX && (hitTop || hitBottom)) endGame();
+      }
+
+      if (bird.y + bird.r > canvas.height - GROUND_HEIGHT || bird.y - bird.r < 0) {
+        endGame();
+      }
+    }
+
+    function draw() {
+      // Sky
+      ctx.fillStyle = COLOR_SKY;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Pipes
+      ctx.fillStyle = COLOR_PIPES;
+      pipes.forEach(p => {
+        ctx.fillRect(p.x, 0, PIPE_WIDTH, p.top);
+        ctx.fillRect(p.x, p.top + PIPE_GAP, PIPE_WIDTH,
+          canvas.height - p.top - PIPE_GAP - GROUND_HEIGHT);
+      });
+
+      // Ground
+      ctx.fillStyle = COLOR_GROUND;
+      ctx.fillRect(0, canvas.height - GROUND_HEIGHT, canvas.width, GROUND_HEIGHT);
+
+      // Bird (draw LAST so it never disappears)
+      ctx.beginPath();
+      ctx.arc(bird.x, bird.y, bird.r, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_BIRD;
+      ctx.fill();
+
+      // Score
+      ctx.fillStyle = '#000';
+      ctx.font = '20px Arial';
+      ctx.fillText(`Score: ${score}`, 10, 30);
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function flap() {
+      initAudio();
+
+      if (!started) {
+        started = true;
+        overlay.innerHTML = '';
+      }
+      if (gameOver) {
+        resetGame();
+        return;
+      }
+      bird.v = JUMP;
+      sFlap();
+    }
+
+    window.addEventListener('mousedown', flap);
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        flap();
+      }
+    });
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
